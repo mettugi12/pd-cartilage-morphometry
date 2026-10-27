@@ -24,7 +24,7 @@ from __future__ import annotations
 import numpy as np
 import pyvista as pv
 from scipy.ndimage import (
-    binary_erosion, distance_transform_edt, gaussian_filter,
+    binary_dilation, binary_erosion, distance_transform_edt, gaussian_filter,
     map_coordinates, maximum_filter,
 )
 from scipy.spatial import cKDTree
@@ -497,4 +497,98 @@ def thickness_raycast_2d(bone_mesh, bone_mask, cart_mask, spacing, cfg):
             out[np.where(m)[0][within]] = ths_s[idx[within]]
     print(f"    [raycast_2d] {n_hit}/{n_pts} pixel hits "
           f"({100 * n_hit / max(n_pts, 1):.0f}%)")
+    return out
+
+
+@register_thickness("mindist_3d")
+def thickness_mindist_3d(bone_mesh, bone_mask, cart_mask, spacing, cfg):
+    """Shortest 3D distance between the subchondral bone surface and the articular
+    cartilage surface, averaged over both directions — the definition of the OAI
+    expert reference (Chondrometrics ThC…aMe: "the average of two distances:
+    distance from AC to tAB and from tAB to AC", kMRI_QCart_Eckstein_Descrip §1.4e).
+
+    Per bone-mesh vertex under cartilage:
+      a  vertex -> nearest point of the articular cartilage surface (AC)
+      b  mean of (AC point -> nearest point of the bone surface) over the AC points
+         whose nearest bone vertex is this vertex (when any)
+      thickness = (a + b) / 2, or a where no AC point maps to the vertex.
+    AC = the cartilage-covered part of the iso-surface of (bone ∪ cartilage)
+    (Gaussian σ `mindist_cart_sigma` voxels, level 0.5; a vertex is cartilage-covered
+    when it is nearer to a cartilage voxel than to a bone voxel). Surfaces are linearly
+    subdivided before the nearest-point queries so that point spacing (<0.2 mm)
+    does not inflate thin cartilage. Vertices not under cartilage return 0, as in
+    the ray-cast strategies.
+
+    cfg knobs: `mindist_cart_sigma`=0.8, `mindist_near_mm`=None (1.05 × largest
+    voxel edge), `max_thickness_mm`=6.0.
+    """
+    from skimage.measure import marching_cubes
+
+    sp = np.asarray(spacing, dtype=np.float64)
+    pts = np.asarray(bone_mesh.points, dtype=np.float64)
+    out = np.zeros(len(pts), dtype=np.float32)
+    if not cart_mask.any() or not bone_mask.any():
+        return out
+    cart_sigma = float(getattr(cfg, "mindist_cart_sigma", 0.8))
+    near_mm = getattr(cfg, "mindist_near_mm", None)
+    near_mm = 1.05 * float(sp.max()) if near_mm is None else float(near_mm)
+    max_mm = float(getattr(cfg, "max_thickness_mm", _MAX_THICKNESS_MM_DEFAULT))
+
+    # Articular cartilage surface (AC) = the part of the surface of (bone ∪ cartilage) that lies
+    # on cartilage. Taking the surface of the union, not of the cartilage alone, keeps cartilage
+    # that is one voxel thick: a thin sheet smoothed on its own falls below the 0.5 level and
+    # vanishes, and the bone beneath it would then measure to distant, thicker cartilage.
+    # Work in the bounding box of the cartilage plus a margin (speed; nothing farther is used).
+    margin = np.ceil(float(getattr(cfg, "mindist_crop_margin_mm", 8.0)) / sp).astype(int)
+    nz = np.nonzero(cart_mask)
+    lo = np.maximum([int(x.min()) for x in nz] - margin, 0)
+    hi = np.minimum([int(x.max()) + 1 for x in nz] + margin, cart_mask.shape)
+    box = tuple(slice(int(l), int(h)) for l, h in zip(lo, hi))
+    bone_c = bone_mask[box].astype(bool)
+    cart_c = cart_mask[box].astype(bool)
+    origin = lo * sp
+    union = gaussian_filter((bone_c | cart_c).astype(np.float32), sigma=cart_sigma)
+    v, f, _, _ = marching_cubes(union, 0.5, spacing=tuple(sp))
+    dt_cart = distance_transform_edt(~cart_c, sampling=sp)
+    dt_bone = distance_transform_edt(~bone_c, sampling=sp)
+    v_idx = (v / sp).T
+    on_cart = (map_coordinates(dt_cart, v_idx, order=1, mode="nearest")
+               < map_coordinates(dt_bone, v_idx, order=1, mode="nearest"))
+    keep_f = on_cart[f].all(axis=1)
+    if not keep_f.any():
+        return out
+
+    def dense_points(verts, faces, target_mm=0.2):
+        used, inv = np.unique(faces, return_inverse=True)      # only the vertices of the kept faces
+        verts, faces = verts[used], inv.reshape(faces.shape)
+        m = pv.PolyData(verts, np.hstack([np.full((len(faces), 1), 3), faces]).ravel())
+        edge = float(np.median(np.linalg.norm(verts[faces[:, 0]] - verts[faces[:, 1]], axis=1)))
+        nsub = int(np.clip(np.ceil(np.log2(max(edge / target_mm, 1.0))), 0, 3))
+        return np.asarray((m.subdivide(nsub, "linear") if nsub else m).points, dtype=np.float64)
+
+    ac_dense = dense_points(v, f[keep_f]) + origin
+    ac_pts = v[np.unique(f[keep_f])] + origin
+    bone_faces = np.asarray(bone_mesh.faces).reshape(-1, 4)[:, 1:]
+
+    ijk = np.round(pts / sp).astype(int) - lo
+    inside = ((ijk >= 0) & (ijk < np.asarray(dt_cart.shape))).all(axis=1)
+    near = np.zeros(len(pts), dtype=bool)
+    near[inside] = dt_cart[ijk[inside, 0], ijk[inside, 1], ijk[inside, 2]] <= near_mm
+    if not near.any():
+        return out
+    a, _ = cKDTree(ac_dense).query(pts[near])
+
+    # AC -> bone, attributed to the nearest bone-mesh vertex
+    near_faces = near[bone_faces].any(axis=1)
+    b_dist, _ = cKDTree(dense_points(pts, bone_faces[near_faces])).query(ac_pts)
+    _, j = cKDTree(pts).query(ac_pts)
+    b_sum = np.bincount(j, weights=b_dist, minlength=len(pts))
+    b_cnt = np.bincount(j, minlength=len(pts))
+    idx = np.where(near)[0]
+    has_b = b_cnt[idx] > 0
+    th = a.copy()
+    th[has_b] = 0.5 * (a[has_b] + b_sum[idx][has_b] / b_cnt[idx][has_b])
+    out[idx] = np.minimum(th, max_mm).astype(np.float32)
+    print(f"    [mindist_3d] {int(near.sum())} vertices under cartilage; bone->AC {a.mean():.2f} mm, "
+          f"AC->bone {b_dist.mean():.2f} mm; cartilage share of the union surface {on_cart.mean():.2f}")
     return out

@@ -9,4 +9,5 @@ __pycache__/
 *.pth
 *.onnx
 weights/
-data/
+data/*
+!data/*.csv
