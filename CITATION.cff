@@ -1,0 +1,26 @@
+cff-version: 1.2.0
+message: "If you use this software, please cite it as below."
+title: "pd-cartilage-morphometry: Automated cartilage morphometry from routine proton density weighted knee MRI compared with expert DESS morphometry in the Osteoarthritis Initiative"
+type: software
+version: v9.7
+license: MIT
+repository-code: "https://github.com/mettugi12/pd-cartilage-morphometry"
+authors:
+  - family-names: Park
+    given-names: Jae Seok
+    affiliation: "College of Medicine, Seoul National University, Seoul, Republic of Korea"
+  - family-names: Kwak
+    given-names: Dong Hyuk
+    affiliation: "College of Medicine, Seoul National University, Seoul, Republic of Korea"
+  - family-names: Kim
+    given-names: Sung Eun
+    affiliation: "Department of Biomedical Informatics, Harvard University, Boston, MA, USA"
+  - family-names: Lee
+    given-names: Dong Heon
+    affiliation: "Department of Radiology, Seoul National University Hospital, Seoul, Republic of Korea"
+  - family-names: Chae
+    given-names: Hee Dong
+    affiliation: "Department of Radiology, Seoul National University Hospital, Seoul, Republic of Korea"
+  - family-names: Ro
+    given-names: Du Hyun
+    affiliation: "Department of Orthopedic Surgery, Seoul National University Hospital, Seoul, Republic of Korea"

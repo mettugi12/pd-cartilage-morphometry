@@ -1,0 +1,41 @@
+{
+  "title": "pd-cartilage-morphometry: analysis code for \"Automated cartilage morphometry from routine proton density weighted knee MRI compared with expert DESS morphometry in the Osteoarthritis Initiative\"",
+  "upload_type": "software",
+  "license": "MIT",
+  "version": "v9.7",
+  "description": "Source code of the analysis pipeline of the manuscript \"Automated cartilage morphometry from routine proton density weighted knee MRI compared with expert DESS morphometry in the Osteoarthritis Initiative\": nnU-Net segmentation inference for sagittal proton-density/intermediate-weighted fat-suppressed knee MRI, shape-based interpolation between sections, surface-based cartilage thickness with the region, bone-area and thickness definitions of the expert reference, registration quality control, the statistical analyses and the figure scripts, with per-knee results under anonymised codes. No model weights and no imaging data are included.",
+  "creators": [
+    {
+      "name": "Park, Jae Seok",
+      "affiliation": "College of Medicine, Seoul National University, Seoul, Republic of Korea"
+    },
+    {
+      "name": "Kwak, Dong Hyuk",
+      "affiliation": "College of Medicine, Seoul National University, Seoul, Republic of Korea"
+    },
+    {
+      "name": "Kim, Sung Eun",
+      "affiliation": "Department of Biomedical Informatics, Harvard University, Boston, MA, USA"
+    },
+    {
+      "name": "Lee, Dong Heon",
+      "affiliation": "Department of Radiology, Seoul National University Hospital, Seoul, Republic of Korea"
+    },
+    {
+      "name": "Chae, Hee Dong",
+      "affiliation": "Department of Radiology, Seoul National University Hospital, Seoul, Republic of Korea"
+    },
+    {
+      "name": "Ro, Du Hyun",
+      "affiliation": "Department of Orthopedic Surgery, Seoul National University Hospital, Seoul, Republic of Korea"
+    }
+  ],
+  "keywords": [
+    "knee",
+    "cartilage",
+    "magnetic resonance imaging",
+    "osteoarthritis",
+    "morphometry",
+    "segmentation"
+  ]
+}

@@ -57,8 +57,9 @@ def render(mesh, scalars, cmap, clim, d, up=UP):
     m = mesh.copy(); m["v"] = scalars.astype(np.float32)
     pl = pv.Plotter(off_screen=True, window_size=(WIN, WIN))
     pl.set_background("white")
-    pl.add_mesh(m, scalars="v", cmap=cmap, clim=clim, nan_color="#b4b4b4", smooth_shading=True,
-                specular=0.05, ambient=0.35, show_scalar_bar=False)
+    # shaded surface (2026-12-29: an unshaded version was tried and withdrawn the same day; the shaded one reads better)
+    pl.add_mesh(m, scalars="v", cmap=cmap, clim=clim, nan_color="#b4b4b4", smooth_shading=True, specular=0.05, ambient=0.35,
+                show_scalar_bar=False)
     pl.enable_parallel_projection()
     pl.camera.focal_point = c; pl.camera.position = c - d * 600.0; pl.camera.up = up
     pl.camera.parallel_scale = half; pl.camera.clipping_range = (1.0, 2000.0)
@@ -77,9 +78,18 @@ def main():
     ap.add_argument("--tag", default="v9_4b")
     ap.add_argument("--min_frac", type=float, default=0.5, help="vertex kept if at least this fraction of knees has a value")
     ap.add_argument("--dmax", type=float, default=1.2, help="symmetric colour limit for the difference map (mm); 2026-10-27: 1.2 (clips 5.3 % of femoral, 0.4 % of tibial vertices; femur min −1.74) — 1.8 washed out the regional pattern")
+    ap.add_argument("--subset", default="pool", choices=["pool", "segdata"], help="knees set apart: in the depth-SR pool (v9.5) or participants in the segmentation dataset (R2, v9.7)")
+    ap.add_argument("--fig_free", action="store_true", help="draw the figure from the knees outside the subset (R2: the 49 outside the segmentation dataset) instead of all")
+    ap.add_argument("--fig_dir", default=None, help="figure folder (default: this version's manuscript/figures)")
+    ap.add_argument("--out_tag", default=None, help="name of the result files (default: --tag)")
+    ap.add_argument("--legacy_colours", action="store_true", help="colour maps of the figure as first submitted (jet: red = thick; difference and ratio: blue = PD/IW thinner)")
     ap.add_argument("--dry_run", action="store_true")
     ap.add_argument("--n_run", type=int, default=None)
     a = ap.parse_args()
+    global FIG
+    FIG = Path(a.fig_dir) if a.fig_dir else FIG
+    otag = a.out_tag or a.tag
+    SUB = "the depth-SR pool" if a.subset == "pool" else "the segmentation dataset"
     if REPO not in sys.path:
         sys.path.insert(0, REPO)
     from cartilage_morphometry.subregions import (LBL_AP_ANTERIOR, LBL_AP_CENTRAL, LBL_AP_POSTERIOR, LBL_CLF_REGION, LBL_CMF_REGION,
@@ -88,6 +98,10 @@ def main():
 
     reg_csv = pd.read_csv(RES / f"{a.tag}_cs61_regional.csv")
     pool = {(int(r.pid), r.side): bool(r.in_pool) for r in reg_csv.itertuples()}
+    if a.subset == "segdata":
+        import os, re
+        seg = {int(m.group(1)) for f in os.listdir(r"E:/KneeMR/Models/nnUNet_Segmentation/training_data/IW_GT") for m in [re.match(r"(\d{7})_IW_TSE_", f)] if m}
+        pool = {k: k[0] in seg for k in pool}
     mdir = MAPS / a.tag
     out = {"tag": a.tag, "bones": {}}
     md = [f"# {a.tag} — PD/IW − in-house DESS label on the population template (61 same-visit pairs, V06)", "",
@@ -110,7 +124,7 @@ def main():
             keys.append((int(pid), side)); PD.append(z["pd"]); DE.append(z["dess"])
         PD, DE = np.array(PD, float), np.array(DE, float)
         leak_free = np.array([not pool.get(k, True) for k in keys])
-        print(f"[{bone}] {len(files)} knees ({leak_free.sum()} outside the depth-SR pool), {tpl.n_points} template vertices")
+        print(f"[{bone}] {len(files)} knees ({leak_free.sum()} outside {SUB}), {tpl.n_points} template vertices")
 
         def pop(sel):
             p, d = PD[sel], DE[sel]
@@ -139,8 +153,8 @@ def main():
                       "LT": S.region == LBL_LAT, "aLT": (S.region == LBL_LAT) & (S.ap_third == LBL_AP_ANTERIOR),
                       "cLT": (S.region == LBL_LAT) & (S.ap_third == LBL_AP_CENTRAL), "pLT": (S.region == LBL_LAT) & (S.ap_third == LBL_AP_POSTERIOR)}
         rows = []
-        md += [f"## {bone.capitalize()} ({len(files)} knees; {int(leak_free.sum())} outside the depth-SR training pool)", "",
-               "| Region | vertices | DESS label (mm) | PD/IW (mm) | PD − DESS (mm) | ratio | % knees PD thinner | PD − DESS, pool-free (mm) |", "|---|--:|--:|--:|--:|--:|--:|--:|"]
+        md += [f"## {bone.capitalize()} ({len(files)} knees; {int(leak_free.sum())} outside {SUB})", "",
+               "| Region | vertices | DESS label (mm) | PD/IW (mm) | PD − DESS (mm) | ratio | % knees PD thinner | Outside the subset: DESS label (mm) | PD/IW (mm) | PD − DESS (mm) | ratio | % knees PD thinner |", "|---|--:|--:|--:|--:|--:|--:|--:|--:|--:|--:|--:|"]
         for name, mask in labels.items():
             k = mask & np.isfinite(allk["diff"])
             if k.sum() == 0:
@@ -154,9 +168,13 @@ def main():
                      pct_thinner=float(100 * ((pk - dk)[good] < 0).mean()), n_knees=int(good.sum()),
                      diff_poolfree=float((pk - dk)[good & leak_free].mean()) if (good & leak_free).sum() >= 3 else np.nan,
                      n_poolfree=int((good & leak_free).sum()))
+            g2 = good & leak_free
+            if g2.sum() >= 3:
+                r.update(free_dess=float(dk[g2].mean()), free_pd=float(pk[g2].mean()), free_sd=float((pk - dk)[g2].std(ddof=1)),
+                         free_ratio=float(pk[g2].mean() / dk[g2].mean()), free_pct_thinner=float(100 * ((pk - dk)[g2] < 0).mean()))
             rows.append(r)
             md.append(f"| {name} | {r['n_vert']} | {r['dess']:.2f} | {r['pd']:.2f} | {r['diff']:+.2f} ± {r['diff_sd']:.2f} | {r['ratio']:.2f} | "
-                      f"{r['pct_thinner']:.0f} | {r['diff_poolfree']:+.2f} (n={r['n_poolfree']}) |")
+                      f"{r['pct_thinner']:.0f} | " + (f"{r['free_dess']:.2f} | {r['free_pd']:.2f} | {r['diff_poolfree']:+.2f} ± {r['free_sd']:.2f} (n={r['n_poolfree']}) | {r['free_ratio']:.2f} | {r['free_pct_thinner']:.0f} |" if 'free_dess' in r else "| | | | |"))
         md.append("")
         out["bones"][bone] = {"n_knees": len(files), "n_poolfree": int(leak_free.sum()), "regions": rows,
                               "vertex_summary": {"mean_diff_over_kept_vertices": float(np.nanmean(allk["diff"])),
@@ -175,12 +193,14 @@ def main():
     print(text)
     if a.dry_run:
         print("[dry_run] nothing written"); return
-    (RES / f"{a.tag}_cs61_maps.md").write_text(text, encoding="utf-8")
-    (RES / f"{a.tag}_cs61_maps.json").write_text(json.dumps(out, indent=1, default=float), encoding="utf-8")
+    (RES / f"{otag}_cs61_maps.md").write_text(text, encoding="utf-8")
+    (RES / f"{otag}_cs61_maps.json").write_text(json.dumps(out, indent=1, default=float), encoding="utf-8")
 
     # ---- figure: rows = femur (from below), tibia (from above); cols = PD, DESS, PD − DESS  (2026-10-15 layout)
     if not panels:
         return
+    if a.fig_free:
+        panels = {b: (t, l_, l_, lab) for b, (t, _, l_, lab) in panels.items() if l_}
     tmax = {"femur": 4.0, "tibia": 3.0}
     dmax_obs = max(float(np.nanmax(np.abs(pn[1]["diff"]))) for pn in panels.values())
     tmax_obs = {b: float(np.nanmax(np.r_[pn[1]["pd"], pn[1]["dess"]])) for b, pn in panels.items()}
@@ -190,17 +210,20 @@ def main():
     clip = {b: float(100 * np.mean(np.abs(pn[1]["diff"][np.isfinite(pn[1]["diff"])]) > a.dmax)) for b, pn in panels.items()}
     if a.dmax < dmax_obs:
         print(f"[note] --dmax {a.dmax} clips the difference map: " + ", ".join(f"{b} {v:.1f} % of vertices" for b, v in clip.items()))
-    rmax = 1.0   # ratio scale 0–1, sequential blue with white at 1 (equal thickness); 2026-10-27b: was 0–2 RdBu_r, which left LT ~0.75 looking white. ~1 % of vertices > 1 shown white (bar marked)
+    rmax = 1.0   # ratio scale 0–1, sequential colour with white at 1 (equal thickness); 2026-10-27b: was 0–2 RdBu_r, which left LT ~0.75 looking white. ~1 % of vertices > 1 shown white (bar marked)
+    # 2026-12-28: lab convention (cartilage-morphometry 07873bb): thickness blue = thick, red = thin / bare;
+    # difference and ratio red = PD/IW thinner than DESS. --legacy_colours gives the maps of the first submission.
+    C_T, C_D, C_R = ("jet", "RdBu_r", "Blues_r") if a.legacy_colours else ("jet_r", "RdBu", "Reds_r")
     fig, axes = plt.subplots(2, 4, figsize=(6.75, 4.3), dpi=600)
     for i, bone in enumerate(("femur", "tibia")):
         if bone not in panels:
             continue
         tpl, allk, _, labels = panels[bone]
         d = view_dir(10, 80, True) if bone == "femur" else view_dir(10, 80, False)   # near-inferior / near-superior views: condyles + trochlea, both plateaus
-        for j, (key, cmap, clim, title) in enumerate((("pd", "jet", (0, tmax[bone]), "Automated PD/IW"),
-                                                      ("dess", "jet", (0, tmax[bone]), "Manual DESS label"),
-                                                      ("diff", "RdBu_r", (-a.dmax, a.dmax), "PD/IW − DESS label"),
-                                                      ("ratio", "Blues_r", (0, rmax), "PD/IW ÷ DESS label"))):
+        for j, (key, cmap, clim, title) in enumerate((("pd", C_T, (0, tmax[bone]), "Automated PD/IW"),
+                                                      ("dess", C_T, (0, tmax[bone]), "In-house manual DESS"),
+                                                      ("diff", C_D, (-a.dmax, a.dmax), "PD/IW − DESS"),
+                                                      ("ratio", C_R, (0, rmax), "PD/IW ÷ DESS"))):
             img = crop(render(tpl, np.clip(allk[key], *clim), cmap, clim, d))
             ax = axes[i, j]; ax.imshow(img); ax.axis("off")
             if i == 0:
@@ -209,27 +232,28 @@ def main():
         orientation_triad(axes[i, 0], tpl, labels, bone, d)
     fig.text(0.01, 0.74, "Distal femur\n(from below)", fontsize=6.5, rotation=90, va="center")
     fig.text(0.01, 0.34, "Proximal tibia\n(from above)", fontsize=6.5, rotation=90, va="center")
-    fig.subplots_adjust(left=0.045, right=0.99, top=0.94, bottom=0.17, wspace=0.04, hspace=0.08)
+    fig.subplots_adjust(left=0.115, right=0.99, top=0.94, bottom=0.17, wspace=0.04, hspace=0.08)   # the left margin holds the row names and the direction arrows
     ext = "min" if dmin_obs < -a.dmax else "neither"
-    bars = ((0.06, "jet", (0, tmax["femur"]), "Thickness, femur (mm; a, b)", None, "neither"),
-            (0.30, "jet", (0, tmax["tibia"]), "Thickness, tibia (mm; e, f)", None, "neither"),
-            (0.54, "RdBu_r", (-a.dmax, a.dmax), "PD/IW − DESS label (mm; c, g)", np.linspace(-a.dmax, a.dmax, 5), ext),
-            (0.78, "Blues_r", (0, rmax), "PD/IW ÷ DESS label (d, h)", np.linspace(0, rmax, 5), "max"))
+    bars = ((0.06, C_T, (0, tmax["femur"]), "Thickness, femur (mm; a, b)", None, "neither"),
+            (0.30, C_T, (0, tmax["tibia"]), "Thickness, tibia (mm; e, f)", None, "neither"),
+            (0.54, C_D, (-a.dmax, a.dmax), "PD/IW − DESS (mm; c, g)", np.linspace(-a.dmax, a.dmax, 5), ext),
+            (0.78, C_R, (0, rmax), "PD/IW ÷ DESS (d, h)", np.linspace(0, rmax, 5), "max"))
     for x0, cmap, clim, lab, ticks, extend in bars:
         cax = fig.add_axes([x0, 0.085, 0.19, 0.018])
         cb = fig.colorbar(cm.ScalarMappable(norm=colors.Normalize(*clim), cmap=cmap), cax=cax, orientation="horizontal", ticks=ticks,
                           extend=extend, extendfrac=0.06)
         cb.set_label(lab, fontsize=6.5); cb.ax.tick_params(labelsize=6)
-    FIG.mkdir(exist_ok=True)
+    FIG.mkdir(exist_ok=True, parents=True)
     fig.savefig(FIG / "Figure3_cs61_maps.png", dpi=600); plt.close(fig)
     print("wrote", FIG / "Figure3_cs61_maps.png")
 
 
 def orientation_triad(ax, tpl, labels, bone, d, up=UP):
-    """Medial and anterior arrows in the lower-left corner of a panel: the template ML and AP axes projected onto the
-    screen. The sign of each axis is checked against region centroids (cMF vs cLF / MT vs LT for medial, trochlea vs
-    posterior condyles / anterior vs posterior thirds for anterior), so the arrows are anatomically right whatever the
-    template axis convention."""
+    """Medial and anterior arrows in the figure margin left of a panel, at the foot of the row: the template ML and AP
+    axes projected onto the screen. The sign of each axis is checked against region centroids (cMF vs cLF / MT vs LT for
+    medial, trochlea vs posterior condyles / anterior vs posterior thirds for anterior), so the arrows are anatomically
+    right whatever the template axis convention. 2026-12-29: moved out of the panel, where the bone fills the frame and
+    a word lay over the cartilage."""
     d = np.asarray(d, float) / np.linalg.norm(d)
     up = np.asarray(up, float); up = up - (up @ d) * d; up /= np.linalg.norm(up)
     right = np.cross(d, up)
@@ -241,14 +265,19 @@ def orientation_triad(ax, tpl, labels, bone, d, up=UP):
     ml_axis, ap_axis = np.array([0.0, 0.0, -1.0]), np.array([-1.0, 0.0, 0.0])      # +medial, +anterior (axis 2 = +lateral, axis 0 = +posterior)
     assert (P[med].mean(0) - P[lat].mean(0)) @ ml_axis > 0 and (P[ant].mean(0) - P[post].mean(0)) @ ap_axis > 0, "template axis convention changed"
     sc = lambda v: np.array([v @ right, v @ up])
-    o = np.array([0.13, 0.12]); L = 0.13
-    for name, v in (("medial", sc(ml_axis)), ("anterior", sc(ap_axis))):
-        t = v / np.linalg.norm(v)
+    arms = [(name, v / np.linalg.norm(v)) for name, v in (("medial", sc(ml_axis)), ("anterior", sc(ap_axis)))]
+    L = 0.12
+    lowest = min(t[1] for _, t in arms); leftmost = min(t[0] for _, t in arms); rightmost = max(t[0] for _, t in arms)
+    # origin in axes fractions: left of the panel (x < 0), low in the row; shifted so that no arrow or word reaches the panel
+    o = np.array([-0.07 - max(rightmost, 0) * (L + 0.2), 0.05 + max(-lowest, 0) * (L + 0.02) + (0.07 if lowest < -0.35 else 0.0)])
+    for name, t in arms:
         tip = o + L * t
-        ax.annotate("", xy=tip, xytext=o, xycoords="axes fraction", textcoords="axes fraction",
+        ax.annotate("", xy=tip, xytext=o, xycoords="axes fraction", textcoords="axes fraction", annotation_clip=False,
                     arrowprops=dict(arrowstyle="-|>", lw=0.7, color="0.2", shrinkA=0, shrinkB=0))
-        ax.text(*(tip + 0.035 * t), name, transform=ax.transAxes, fontsize=5.5, color="0.2", ha="center", va="center",
-                bbox=dict(facecolor="white", alpha=0.8, edgecolor="none", pad=0.6))
+        ha = "left" if t[0] > 0.35 else "right" if t[0] < -0.35 else "center"
+        va = "bottom" if t[1] > 0.35 else "top" if t[1] < -0.35 else "center"
+        ax.text(*(tip + 0.02 * t), name, transform=ax.transAxes, fontsize=5.5, color="0.2", ha=ha, va=va, clip_on=False)
+    print(f"{bone}: direction arrows at axes fraction ({o[0]:.2f}, {o[1]:.2f}); " + ", ".join(f"{n} ({t[0]:+.2f}, {t[1]:+.2f})" for n, t in arms))
 
 
 if __name__ == "__main__":

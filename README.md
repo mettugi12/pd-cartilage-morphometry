@@ -2,29 +2,26 @@
 
 Source code for the analysis pipeline of the manuscript:
 
-> Cartilage Thickness and Its 48-Month Change From Routine Proton-Density
-> Fat-Suppressed Knee MRI: Agreement With Expert Dual-Echo Steady-State
-> Morphometry (submitted to Scientific Reports).
+> Automated cartilage morphometry from routine proton density weighted knee MRI compared with expert DESS morphometry in the Osteoarthritis Initiative (Scientific Reports, in revision).
 
-Fully automated cartilage morphometry from routine sagittal proton-density
-fat-suppressed knee MRI: nnU-Net 11-structure segmentation, 4x depth
-super-resolution (RECON), surface-based cartilage thickness with a
-patient-specific baseline-grid longitudinal projection, label-free
-registration quality control, and the statistical analyses reported in the
-paper.
+Automated cartilage morphometry from routine sagittal proton-density/intermediate-weighted (PD/IW) fat-suppressed knee
+MRI: nnU-Net 11-structure segmentation, shape-based interpolation between the acquired sections, surface-based cartilage
+thickness with a patient-specific baseline-grid longitudinal projection, registration quality control, and the
+statistical analyses and figures reported in the paper. The current version is v9.7 (section "v9.7" below); the earlier
+sections describe the versions of earlier submissions and are kept for the record.
 
 ## Layout
 
 | Folder | Contents |
 |---|---|
-| `segmentation/` | `knee_mr_seg` package: nnU-Net inference wrappers, RECON depth super-resolution, atlas post-processing, DICOM/NIfTI I/O; 11/13-class label maps in `configs/` |
+| `segmentation/` | `knee_mr_seg` package: nnU-Net inference wrappers, RECON depth super-resolution (not used since v9.7), atlas post-processing, DICOM/NIfTI I/O; 11/13-class label maps in `configs/` |
 | `morphometry/` | `cartilage_morphometry` package: surface extraction, ray-cast thickness, atlas-template and baseline-grid projections, regional statistics; validation harness in `scripts/` |
-| `analysis/` | Study analysis scripts: cohort runners, label-free registration QC, discrimination and responsiveness tables, figures; `analysis/v9_3/` … `analysis/v9_5/` = the submitted versions (v9.5 current) |
+| `analysis/` | Study analysis scripts: cohort runners, label-free registration QC, discrimination and responsiveness tables, figures; `analysis/v9_3/` … `analysis/v9_7/` by manuscript version (v9.7 current) |
 | `data/` | Per-knee 48-month change values, absolute regional thickness, quality-control flags and held-out segmentation metrics with anonymised participant / knee / case codes (no OAI participant IDs, no hospital identifiers) |
 
 ## What is NOT included
 
-- **Trained model weights** (segmentation and super-resolution) and the
+- **Trained model weights** (the segmentation model; the super-resolution network of earlier versions is no longer used) and the
   hospital training cohort derive from clinical data and are excluded. They
   are available from the corresponding author on reasonable request, subject
   to institutional approval and a data-use agreement.
@@ -78,6 +75,39 @@ definitions are unchanged. Analyses:
   `zib_thickness_definition_35_v9_3.csv`, and the v9.3 file. Codes are shared across files and with the v9.3 release.
 
 Pinned private development commits: `cartilage-morphometry@8000991`, `knee-mr-seg@d62881e`, `knee-mr-pd2dess@6616c9a`.
+
+## v9.7 (revised version, current)
+
+Between-section step. The PD/IW segmentation (3-mm sections) is brought to 0.75-mm sections by shape-based interpolation
+of the segmentation masks (`analysis/v9_5/r2_interp_densify.py`: linear interpolation of signed distance maps, three
+sections inserted between each acquired pair). It has no trained parameters and uses no DESS data. The depth
+super-resolution network of the earlier versions (`segmentation/knee_mr_seg/recon`) is **not used** in the revised
+manuscript; its code stays in the repository for the record. Region, bone-area and thickness definitions are those of
+v9.3 and v9.5.
+
+- `analysis/v9_5/r2_run_ablation.py --set long --method sdf` (and `--set cs61`) — the per-knee measurement with
+  interpolation; `r2_run_guarded.py` runs it one knee per process.
+- `analysis/v9_7/build_v9_7.py` — registration quality control, one knee per participant, the primary longitudinal set
+  (146 progressors / 148 stable knees: participants of the segmentation dataset excluded), endpoints, tables and figures;
+  it calls the v9.4 scripts in `analysis/v9_4/`.
+- `analysis/v9_7/seg_test_independent_v9_7.py` — segmentation accuracy on the 38 participant-independent test scans.
+- `analysis/v9_7/overlap_audit_v9_7.py`, `segdata_visit_check_v9_7.py` — every evaluation set against the scans used to
+  develop the segmentation model.
+- `analysis/v9_5/aggregate_cs61_maps_v9_5.py --tag r2_sdf --subset segdata` — thickness maps on the population bone
+  templates in the same-visit pairs (49 knees outside the segmentation dataset, and all 61).
+- `analysis/v9_7/manual_pd_pairs_v9_7.py` — manual PD/IW label against manual DESS label in the 12 same-visit knees that
+  have both.
+- `analysis/v9_7/sparse_input_heldout_v9_7.py`, `modal_sparse_input_heldout_v9_7.py` — validation of the interpolation
+  on public manual DESS segmentations (OAI-ZIB) reduced to thin (every fourth section) and thick (3.5 mm at 2.8-mm
+  spacing) sections.
+- `analysis/v9_7/thickness_cap_v9_7.py`, figure scripts `make_*_v9_7.py`.
+- Aggregate results in `analysis/v9_7/results/`.
+- `data/` — per-knee values under the participant (`P###`) and knee (`K###`) codes of the earlier releases:
+  `longitudinal_per_knee_v9_7.csv` (344 processed knees with quality-control and set-membership flags),
+  `same_visit_pairs_61_v9_7.csv`, `manual_pdiw_labels_12_v9_7.csv`, `interpolation_validation_public_26_v9_7.csv`
+  (public OAI-ZIB knees, new codes; one knee is set aside because its central medial femoral region is undefined).
+
+Pinned private development commits: `cartilage-morphometry@8000991`, `knee-mr-seg@d62881e`.
 
 ## License
 

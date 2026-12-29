@@ -118,9 +118,9 @@ def main():
         ax.plot(mm, fit - 1.96 * resid_sd, color="k", lw=0.7, ls="--", zorder=4)
         ax.set_xlabel("Mean of methods (mm)", fontsize=7)
         if k == 0:
-            ax.set_ylabel("PD/IW − manual DESS (mm)", fontsize=7)
+            ax.set_ylabel("Automated PD/IW − expert DESS (mm)", fontsize=7)
         ax.tick_params(labelsize=6.5)
-        ax.text(0.03, 0.04, f"mean diff {bias:+.2f} mm\nslope {b1:+.2f} mm/mm", transform=ax.transAxes, fontsize=6, va="bottom", ha="left")
+        ax.text(0.03, 0.04, f"mean diff {bias:+.2f} mm\nslope {b1:+.2f} mm/mm".replace("-", "−"), transform=ax.transAxes, fontsize=6, va="bottom", ha="left")
     for k, ax in enumerate(axes.ravel()):
         ax.text(-0.16, 1.05, "abcdef"[k], transform=ax.transAxes, fontsize=10, fontweight="bold")
     h0, l0 = axes[0, 0].get_legend_handles_labels()

@@ -86,14 +86,14 @@ def fig_roc(prog, nonp):
         dp_qc = col(prog, f"eck_{reg}_d"); dn_qc = col(nonp, f"eck_{reg}_d")
         for dp, dn, color, ls, name in (
                 (dp_pd, dn_pd, BLUE, "-", "Automated PD/IW"),
-                (dp_qc, dn_qc, DARK, "--", "Manual DESS")):
+                (dp_qc, dn_qc, DARK, "--", "Expert DESS")):
             fpr, tpr = roc_points(dp, dn)
             a = auc_mw(dp, dn)
             ax.plot(fpr, tpr, color=color, ls=ls, lw=1.2,
                     label=f"{name} (AUC {a:.2f})")
         ax.plot([0, 1], [0, 1], color="gray", lw=0.5, alpha=0.5)
         n_p = int(np.isfinite(dp_pd).sum()); n_n = int(np.isfinite(dn_pd).sum())
-        ax.set_title(f"{reg}  ({n_p} progressor vs {n_n} stable)", fontsize=7.5)
+        ax.set_title(reg, fontsize=7.5)   # 2026-12-29: the counts are in the legend; the long title ran into the next panel letter
         ax.set_xlabel("False-positive rate (stable knees)", fontsize=7)
         ax.set_ylabel("True-positive rate (progressors)", fontsize=7)
         ax.set_xlim(-0.02, 1.02); ax.set_ylim(-0.02, 1.02)
