@@ -109,6 +109,10 @@ v9.3 and v9.5.
 
 Pinned private development commits: `cartilage-morphometry@8000991`, `knee-mr-seg@d62881e`.
 
+v9.7.1 (2026-12-30) replaces the script of Fig. 1, `analysis/v9_7/make_study_flow_v9_7.py`: panel b now starts at the 180
+knees per arm of the cohort definition, and panel d shows the 35-knee check of the thickness definition beside the
+validation of the interpolation. No result changed.
+
 ## License
 
 MIT (see `LICENSE`).

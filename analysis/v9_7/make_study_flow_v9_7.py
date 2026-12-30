@@ -1,10 +1,13 @@
 """v9.7 — Figure 1 (study design and analysis sets), requested by Reviewer 1 (point 7).
 
 Four panels: (a) segmentation dataset, (b) longitudinal set, (c) same-visit pairs, (d) public manual DESS
-segmentations used to validate the interpolation. Every count is computed from the data: cohort file,
+segmentations (thickness-definition check and validation of the interpolation). Every count is computed from the data: cohort file,
 results/v9_7_qc_flags.csv, results/v9_7_{prog,nonprog}_{qcpass,primary}.csv, the segmentation split
-(knee-mr-seg/training/create_splits.py + IW_GT), v9.5/results/v9_4b_cs61_regional.csv
-and results/v9_7_sparse_input_heldout.csv.
+(knee-mr-seg/training/create_splits.py + IW_GT), v9.5/results/v9_4b_cs61_regional.csv,
+v9.3/results/v9_3_zib_mindist_pd.csv and results/v9_7_sparse_input_heldout.csv.
+
+2026-12-30: panel b starts at the knees of the cohort file (180 per arm) and shows the eight per arm without a
+required MRI visit; panel d has two branches and names the 35-knee thickness-definition check.
 
 Drawn as a plain flow diagram at final print size (180 mm wide, Arial 7 pt, black lines, no fill colours): boxes
 are sized to their text, exclusions leave the main column to the right.
@@ -56,7 +59,8 @@ def counts():
     out["pairs"] = dict(n=len(c), expert=int(c[[x for x in c if x.startswith("eck75_")]].notna().any(axis=1).sum()),
                         in_seg=len(ck & seg_k), clean=len(ck - seg_k), overlap=len(ck & prim_keys))
     e4 = pd.read_csv(RES / "v9_7_sparse_input_heldout.csv"); e4 = e4[(e4.cond == "every4") & (e4.set == "zib_unseen")]
-    out["public"] = dict(eligible=len(e4), aside=int(e4.dense_cMF.isna().sum()), used=int(e4.dense_cMF.notna().sum()))
+    z35 = pd.read_csv(STUDY / "v9.3" / "results" / "v9_3_zib_mindist_pd.csv"); assert not z35.duplicated(["pid", "side"]).any()
+    out["public"] = dict(eligible=len(e4), aside=int(e4.dense_cMF.isna().sum()), used=int(e4.dense_cMF.notna().sum()), check=len(z35))
     return out
 
 
@@ -127,8 +131,8 @@ def main():
     a = ap.parse_args()
     c = counts(); print(c)
     s, p, pr, st, pub = c["seg"], c["pairs"], c["progressor"], c["stable"], c["public"]
-    # the flow starts at the knees with both MRI visits (172 + 172), as the Methods do; 8 knees per arm of the cohort file lacked a visit
-    W, H = 7.09, 6.31                       # 180 mm wide
+    # the flow starts at the knees of the cohort file (180 + 180); 8 knees per arm lacked a required MRI visit in the archive
+    W, H = 7.09, 7.35                       # 180 mm wide
     f = Flow(W, H); G = 0.20                # vertical gap between boxes
     XL, XR, CW = 0.04, 3.70, 3.35           # left and right cell, cell width (0.31 in between them for the rule)
     MW, SW = 1.74, 1.50                     # main column and side (exclusion) box widths
@@ -151,17 +155,19 @@ def main():
 
     # ---- b: longitudinal set
     f.letter(XR, top + 0.03, "b")
-    q0 = f.box(XR, top - 0.02, CW, f"Longitudinal set\nOAI knees with PD/IW examinations and expert manual DESS measurements at baseline and 48 months\n{pr['processed']} radiographic progressors, {st['processed']} radiographically stable knees", True)
+    q0 = f.box(XR, top - 0.02, CW, f"Longitudinal set\nOAI knees with expert manual DESS measurements at baseline and 48 months\n{pr['defined']} radiographic progressors, {st['defined']} radiographically stable knees", True)
     xm = XR + MW / 2                        # the flow runs down the left column
     xs = XR + CW - SW                       # side boxes end at the right edge of the full-width boxes
-    e1 = f.box(xs, q0["bottom"] - 0.05, SW, f"Excluded by registration quality control (surface distance > 2 mm or translation > 30 mm)\n{pr['fail']} progressors, {st['fail']} stable")
+    e0 = f.box(xs, q0["bottom"] - 0.05, SW, f"Excluded: PD/IW examination of one or both visits not in the archive\n{pr['defined'] - pr['processed']} progressors, {st['defined'] - st['processed']} stable")
+    qp = f.box(XR, e0["bottom"] - 0.05, MW, f"Processed\n{pr['processed']} progressors, {st['processed']} stable")
+    e1 = f.box(xs, qp["bottom"] - 0.05, SW, f"Excluded by registration quality control (surface distance > 2 mm or translation > 30 mm)\n{pr['fail']} progressors, {st['fail']} stable")
     q1 = f.box(XR, e1["bottom"] - 0.05, MW, f"Passed quality control\n{pr['qc_pass']} progressors, {st['qc_pass']} stable")
     e2 = f.box(xs, q1["bottom"] - 0.05, SW, f"Excluded: second knee of a participant within an arm\n{pr['qc_pass'] - pr['one']} progressors, {st['qc_pass'] - st['one']} stable")
     q2 = f.box(XR, e2["bottom"] - 0.05, MW, f"One knee per participant in each arm\n{pr['one']} progressors, {st['one']} stable")
     e3 = f.box(xs, q2["bottom"] - 0.05, SW, f"Excluded: participant in the segmentation dataset\n{pr['seg']} progressors, {st['seg']} stable")
     n = pr["primary"] + st["primary"]
     q3 = f.box(XR, e3["bottom"] - 0.05, CW, f"Primary longitudinal set\n{pr['primary']} progressors, {st['primary']} stable ({n} knees of {c['primary_participants']} participants)\nRegional thickness at both visits (Fig. 3) and 48-month change (Tables 2 and 3, Fig. 4)", True)
-    for u, v, ex in ((q0, q1, e1), (q1, q2, e2), (q2, q3, e3)):
+    for u, v, ex in ((q0, qp, e0), (qp, q1, e1), (q1, q2, e2), (q2, q3, e3)):
         f.down(u, v, x=xm); f.line([xm, ex["x"]], [ex["cy"], ex["cy"]], head=True)
     bottom_b = q3["bottom"]
 
@@ -177,13 +183,16 @@ def main():
     f.line([r0["cx"], r0["cx"]], [r0["bottom"], ym]); f.line([r1["cx"], r2["cx"]], [ym, ym])
     f.line([r1["cx"], r1["cx"]], [ym, r1["top"]], head=True); f.line([r2["cx"], r2["cx"]], [ym, r2["top"]], head=True)
 
-    # ---- d: public manual DESS segmentations used to validate the interpolation
+    # ---- d: public manual DESS segmentations: thickness-definition check and validation of the interpolation
     f.letter(XR, top2 + 0.03, "d")
-    d0 = f.box(XR, top2 - 0.02, CW, f"Public manual DESS segmentations\nOAI knees of participants in no other set of the study (n = {pub['eligible']})", True)
-    de = f.box(xs, d0["bottom"] - 0.05, SW, f"Excluded (n = {pub['aside']})\nCentral medial femoral region not defined on the dense segmentation")
-    d3 = f.box(XR, de["bottom"] - 0.05, CW, f"Validation of the interpolation (n = {pub['used']})\nVolume interpolated from thick or thin sections against the dense segmentation (Supplementary Table S9)")
-    f.down(d0, d3, x=xm); f.line([xm, de["x"]], [de["cy"], de["cy"]], head=True)
-    lowest = min(r1["bottom"], r2["bottom"], d3["bottom"])
+    d0 = f.box(XR, top2 - 0.02, CW, "Public manual DESS segmentations\nOAI DESS examinations segmented manually in a public dataset", True)
+    y1 = d0["bottom"] - G - 0.08
+    d1 = f.box(XR, y1, hw, f"Thickness-definition check (n = {pub['check']})\nBaseline knees with an expert reading: thickness of the public segmentation against the expert reference (Supplementary Methods)")
+    d3 = f.box(XR + CW - hw, y1, hw, f"Validation of the interpolation (n = {pub['used']})\n{pub['eligible']} segmentations not used in pipeline development, from participants in no other set; {pub['aside']} excluded, region not defined (Supplementary Table S9)")
+    ym = d0["bottom"] - (G + 0.08) / 2
+    f.line([d0["cx"], d0["cx"]], [d0["bottom"], ym]); f.line([d1["cx"], d3["cx"]], [ym, ym])
+    f.line([d1["cx"], d1["cx"]], [ym, d1["top"]], head=True); f.line([d3["cx"], d3["cx"]], [ym, d3["top"]], head=True)
+    lowest = min(r1["bottom"], r2["bottom"], d1["bottom"], d3["bottom"])
     # partition between the four panels: one vertical and one horizontal rule
     xr = (XL + CW + XR) / 2
     f.ax.plot([xr, xr], [lowest - 0.02, H - 0.06], color=RULE, lw=0.5, solid_capstyle="butt", zorder=0)

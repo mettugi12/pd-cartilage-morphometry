@@ -2,7 +2,7 @@
   "title": "pd-cartilage-morphometry: analysis code for \"Automated cartilage morphometry from routine proton density weighted knee MRI compared with expert DESS morphometry in the Osteoarthritis Initiative\"",
   "upload_type": "software",
   "license": "MIT",
-  "version": "v9.7",
+  "version": "v9.7.1",
   "description": "Source code of the analysis pipeline of the manuscript \"Automated cartilage morphometry from routine proton density weighted knee MRI compared with expert DESS morphometry in the Osteoarthritis Initiative\": nnU-Net segmentation inference for sagittal proton-density/intermediate-weighted fat-suppressed knee MRI, shape-based interpolation between sections, surface-based cartilage thickness with the region, bone-area and thickness definitions of the expert reference, registration quality control, the statistical analyses and the figure scripts, with per-knee results under anonymised codes. No model weights and no imaging data are included.",
   "creators": [
     {

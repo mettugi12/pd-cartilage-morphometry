@@ -2,7 +2,7 @@ cff-version: 1.2.0
 message: "If you use this software, please cite it as below."
 title: "pd-cartilage-morphometry: Automated cartilage morphometry from routine proton density weighted knee MRI compared with expert DESS morphometry in the Osteoarthritis Initiative"
 type: software
-version: v9.7
+version: v9.7.1
 license: MIT
 repository-code: "https://github.com/mettugi12/pd-cartilage-morphometry"
 authors:
